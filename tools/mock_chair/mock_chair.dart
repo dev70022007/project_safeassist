@@ -30,7 +30,7 @@ class MockChairSimulator {
   int _distanceCm = 120;
   double _speedMps = 0.0;
   String _state = 'IDLE';
-  final int _batteryPercent = 87;
+  int _batteryPercent = 87;
 
   Future<void> start({required String bindHost, required int port}) async {
     final server = await HttpServer.bind(bindHost, port);
@@ -38,7 +38,8 @@ class MockChairSimulator {
       '[SIMULATED CHAIR] WebSocket server listening on ws://$bindHost:$port',
     );
     stdout.writeln(
-      'Commands: alert moving | alert estop | alert fault | arrived <1-9> | quit',
+      'Commands: alert moving | alert estop | alert fault | arrived <1-9> | '
+      'state <STATE> | battery <0-100> | quit',
     );
 
     _statusTimer = Timer.periodic(
@@ -52,7 +53,9 @@ class MockChairSimulator {
       if (WebSocketTransformer.isUpgradeRequest(request)) {
         final socket = await WebSocketTransformer.upgrade(request);
         _clients.add(socket);
-        stdout.writeln('[SIMULATED CHAIR] Client connected (${_clients.length})');
+        stdout.writeln(
+          '[SIMULATED CHAIR] Client connected (${_clients.length})',
+        );
         socket.listen(
           _handleClientMessage,
           onDone: () {
@@ -150,6 +153,24 @@ class MockChairSimulator {
           sendArrived(id);
         } else {
           stdout.writeln('[SIMULATED CHAIR] Usage: arrived <1-9>');
+        }
+      } else if (trimmed.startsWith('state ')) {
+        final nextState = trimmed.substring(6).trim().toUpperCase();
+        _state = nextState;
+        if (nextState == 'IDLE' ||
+            nextState == 'STOPPED_STATIC' ||
+            nextState == 'ESTOP' ||
+            nextState == 'FAULT') {
+          _speedMps = 0.0;
+        }
+        stdout.writeln('[SIMULATED CHAIR] State set to $_state');
+      } else if (trimmed.startsWith('battery ')) {
+        final nextBattery = int.tryParse(trimmed.substring(8).trim());
+        if (nextBattery != null && nextBattery >= 0 && nextBattery <= 100) {
+          _batteryPercent = nextBattery;
+          stdout.writeln('[SIMULATED CHAIR] Battery set to $_batteryPercent%');
+        } else {
+          stdout.writeln('[SIMULATED CHAIR] Usage: battery <0-100>');
         }
       } else if (trimmed == 'quit') {
         _statusTimer?.cancel();
