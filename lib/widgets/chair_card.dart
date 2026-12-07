@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../state/alert_log.dart';
 import '../state/chair.dart';
 
 /// Live telemetry card for a single [Chair] on the Status screen.
 class ChairCard extends StatelessWidget {
-  const ChairCard({super.key, required this.chair});
+  const ChairCard({super.key, required this.chair, this.alerts = const []});
 
   final Chair chair;
+  final List<AlertEntry> alerts;
 
   @override
   Widget build(BuildContext context) {
@@ -79,14 +81,8 @@ class ChairCard extends StatelessWidget {
                   label: 'Distance',
                   value: '${chair.distanceDisplay} cm',
                 ),
-                _MetricItem(
-                  label: 'Speed',
-                  value: '${chair.speedDisplay} m/s',
-                ),
-                _MetricItem(
-                  label: 'Battery',
-                  value: chair.batteryDisplay,
-                ),
+                _MetricItem(label: 'Speed', value: '${chair.speedDisplay} m/s'),
+                _MetricItem(label: 'Battery', value: chair.batteryDisplay),
               ],
             ),
             if (chair.communicationFault) ...[
@@ -107,10 +103,51 @@ class ChairCard extends StatelessWidget {
                 ),
               ),
             ],
+            if (alerts.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Recent Alerts (${alerts.length})',
+                style: textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              for (final entry in alerts.take(5))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.warning_amber,
+                        size: 18,
+                        color: AppTheme.warningColor,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '${entry.type.wireValue}: ${entry.type.description}',
+                          style: textTheme.bodyMedium,
+                        ),
+                      ),
+                      Text(
+                        _formatTime(entry.timestamp),
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: const Color(0xFF4B5563),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  String _formatTime(DateTime dt) {
+    final h = dt.hour.toString().padLeft(2, '0');
+    final m = dt.minute.toString().padLeft(2, '0');
+    final s = dt.second.toString().padLeft(2, '0');
+    return '$h:$m:$s';
   }
 }
 
@@ -126,10 +163,7 @@ class _MetricItem extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label, style: Theme.of(context).textTheme.bodyMedium),
-        Text(
-          value,
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
+        Text(value, style: Theme.of(context).textTheme.titleMedium),
       ],
     );
   }

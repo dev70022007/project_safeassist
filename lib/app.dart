@@ -47,10 +47,13 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
   @override
   Widget build(BuildContext context) {
-    final activeChair = context.watch<ChairRegistry>().activeChair;
+    final registry = context.watch<ChairRegistry>();
+    final activeChair = registry.activeChair;
     final linkState = activeChair?.linkState ?? LinkState.disconnected;
-    final chairLabel =
-        activeChair != null ? 'Active: ${activeChair.name}' : 'No active chair';
+    final chairLabel = activeChair != null
+        ? 'Active: ${activeChair.name}'
+        : 'No active chair';
+    final stoppedNotification = registry.lastStoppedNotification;
 
     return Scaffold(
       appBar: AppBar(
@@ -60,9 +63,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             const Text('SafeAssist'),
             Text(
               chairLabel,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Colors.white,
-                  ),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: Colors.white),
             ),
           ],
         ),
@@ -70,6 +72,27 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       body: Column(
         children: [
           LinkBanner(linkState: linkState),
+          if (stoppedNotification != null)
+            MaterialBanner(
+              backgroundColor: const Color(0xFFFFF3E0),
+              leading: const Icon(
+                Icons.notifications_active,
+                color: AppTheme.warningColor,
+              ),
+              content: Text(
+                stoppedNotification,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: AppTheme.warningColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: registry.clearStoppedNotification,
+                  child: const Text('Dismiss'),
+                ),
+              ],
+            ),
           Expanded(child: _screens[_selectedIndex]),
         ],
       ),
@@ -81,14 +104,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           });
         },
         destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.link),
-            label: 'Connect',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.gamepad),
-            label: 'Control',
-          ),
+          NavigationDestination(icon: Icon(Icons.link), label: 'Connect'),
+          NavigationDestination(icon: Icon(Icons.gamepad), label: 'Control'),
           NavigationDestination(
             icon: Icon(Icons.navigation),
             label: 'Dispatch',

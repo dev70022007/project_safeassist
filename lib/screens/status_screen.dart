@@ -10,7 +10,8 @@ class StatusScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chairs = context.watch<ChairRegistry>().chairs;
+    final registry = context.watch<ChairRegistry>();
+    final chairs = registry.chairs;
 
     if (chairs.isEmpty) {
       return Padding(
@@ -23,7 +24,9 @@ class StatusScreen extends StatelessWidget {
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             const SizedBox(height: 12),
-            const Text('No chairs added. Add and connect a chair on the Connect tab.'),
+            const Text(
+              'No chairs added. Add and connect a chair on the Connect tab.',
+            ),
           ],
         ),
       );
@@ -32,7 +35,13 @@ class StatusScreen extends StatelessWidget {
     return ListView.builder(
       padding: const EdgeInsets.all(16),
       itemCount: chairs.length,
-      itemBuilder: (context, index) => ChairCard(chair: chairs[index]),
+      itemBuilder: (context, index) {
+        final chair = chairs[index];
+        return ChairCard(
+          chair: chair,
+          alerts: registry.alertLog.alertsForChair(chair.id),
+        );
+      },
     );
   }
 }
