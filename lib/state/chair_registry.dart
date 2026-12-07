@@ -5,7 +5,22 @@ import 'package:flutter/foundation.dart';
 import '../core/constants.dart';
 import '../protocol/chair_socket.dart';
 import '../protocol/messages.dart';
+import 'alert_log.dart';
 import 'chair.dart';
+import 'stopped_monitor.dart';
+
+/// Result of attempting to dispatch a chair to a destination marker.
+class DispatchResult {
+  const DispatchResult({
+    required this.success,
+    required this.message,
+    this.chair,
+  });
+
+  final bool success;
+  final String message;
+  final Chair? chair;
+}
 
 /// Factory for creating a [ChairSocket] for a chair.
 typedef ChairSocketFactory = ChairSocket Function({
@@ -21,7 +36,15 @@ class ChairRegistry extends ChangeNotifier {
   ChairRegistry({
     ChairSocketFactory? socketFactory,
     this.faultTimeout = AppConstants.applicationFaultTimeout,
-  }) : _socketFactory = socketFactory ?? _defaultSocketFactory;
+    Duration stoppedThreshold = AppConstants.stoppedTooLongNotification,
+    DateTime Function()? clock,
+  }) : _socketFactory = socketFactory ?? _defaultSocketFactory,
+       alertLog = AlertLog(clock: clock) {
+    stoppedMonitor = StoppedMonitor(
+      threshold: stoppedThreshold,
+      onStoppedTooLong: _handleStoppedTooLong,
+    );
+  }
 
   static ChairSocket _defaultSocketFactory({
     required String host,
@@ -45,6 +68,11 @@ class ChairRegistry extends ChangeNotifier {
   final Map<String, Timer> _watchdogTimers = {};
   String? _activeChairId;
   bool _disposed = false;
+
+  late final AlertLog alertLog;
+  late final StoppedMonitor stoppedMonitor;
+  String? lastStoppedNotification;
+  String? lastArrivalMessage;
 
   List<Chair> get chairs => List.unmodifiable(_chairs);
 
@@ -76,6 +104,8 @@ class ChairRegistry extends ChangeNotifier {
   /// Removes a chair, disconnecting its socket and cancelling its watchdog.
   Future<void> removeChair(String chairId) async {
     _cancelWatchdog(chairId);
+    stoppedMonitor.removeChair(chairId);
+    alertLog.clearChair(chairId);
     final socket = _sockets.remove(chairId);
     if (socket != null) {
       await socket.dispose();
@@ -127,6 +157,7 @@ class ChairRegistry extends ChangeNotifier {
   /// Disconnects the chair with [chairId] and cancels its watchdog timer.
   Future<void> disconnectChair(String chairId) async {
     _cancelWatchdog(chairId);
+    stoppedMonitor.onDisconnect(chairId);
     final socket = _sockets[chairId];
     if (socket != null) {
       await socket.disconnect();
@@ -158,8 +189,23 @@ class ChairRegistry extends ChangeNotifier {
       chair.communicationFault = true;
       chair.state = ChairState.fault;
       chair.lastWarning = 'Communication timeout (no status for 3 s)';
+      stoppedMonitor.onDisconnect(chairId);
       notifyListeners();
     });
+  }
+
+  void _handleStoppedTooLong(String chairId) {
+    final chair = _findChair(chairId);
+    if (chair == null) return;
+    lastStoppedNotification =
+        '${chair.name} has been stopped (${chair.state.wireValue}) for over 30 s';
+    notifyListeners();
+  }
+
+  void clearStoppedNotification() {
+    if (lastStoppedNotification == null) return;
+    lastStoppedNotification = null;
+    notifyListeners();
   }
 
   void _cancelWatchdog(String chairId) {
@@ -174,7 +220,11 @@ class ChairRegistry extends ChangeNotifier {
     }
     final socket = _sockets[chairId];
     if (socket == null) return false;
-    return socket.sendDrive(direction);
+    final sent = socket.sendDrive(direction);
+    if (sent) {
+      stoppedMonitor.onDriveCommand(chairId);
+    }
+    return sent;
   }
 
   /// Sends `CMD:S` to [chairId] whenever a connection exists.
@@ -202,13 +252,17 @@ class ChairRegistry extends ChangeNotifier {
           target.lastWarning = message.warnings.last;
         }
         _resetWatchdog(chairId);
+        stoppedMonitor.onStatus(chairId, message.state);
       case AlertMessage():
         target.lastWarning = message.type.description;
+        alertLog.record(chairId, message.type);
       case ArrivedMessage():
         final coords = AppConstants.markerCoordinates[message.markerId];
         if (coords != null) {
           target.x = coords.x;
           target.y = coords.y;
+          lastArrivalMessage =
+              '${target.name} arrived at Marker ${message.markerId} (${coords.x}, ${coords.y}) cm';
         }
     }
     notifyListeners();
@@ -244,9 +298,55 @@ class ChairRegistry extends ChangeNotifier {
     return bestChair;
   }
 
+  /// Dispatches the nearest eligible `IDLE` chair with battery > 20% to
+  /// [markerId] by sending `DISPATCH:x,y`.
+  DispatchResult dispatchToMarker(int markerId) {
+    final target = AppConstants.markerCoordinates[markerId];
+    if (target == null) {
+      return const DispatchResult(
+        success: false,
+        message: 'Invalid destination marker.',
+      );
+    }
+
+    final chair = selectChairForDispatch(markerId);
+    if (chair == null) {
+      return const DispatchResult(
+        success: false,
+        message: 'No chair available',
+      );
+    }
+
+    final socket = _sockets[chair.id];
+    if (socket == null || socket.linkState != LinkState.connected) {
+      return DispatchResult(
+        success: false,
+        chair: chair,
+        message: '${chair.name} is not connected.',
+      );
+    }
+
+    final sent = socket.sendDispatch(target.x, target.y);
+    if (!sent) {
+      return DispatchResult(
+        success: false,
+        chair: chair,
+        message: 'Failed to send dispatch command to ${chair.name}.',
+      );
+    }
+
+    return DispatchResult(
+      success: true,
+      chair: chair,
+      message:
+          'Dispatched ${chair.name} to Marker $markerId (${target.x}, ${target.y}) cm.',
+    );
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    stoppedMonitor.dispose();
     for (final timer in _watchdogTimers.values) {
       timer.cancel();
     }

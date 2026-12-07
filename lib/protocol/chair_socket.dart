@@ -19,8 +19,8 @@ class ChairSocket {
     required this.onLinkStateChanged,
     ProtocolParser? parser,
     WebSocketChannelFactory? channelFactory,
-  })  : _parser = parser ?? ProtocolParser(),
-        _channelFactory = channelFactory ?? WebSocketChannel.connect;
+  }) : _parser = parser ?? ProtocolParser(),
+       _channelFactory = channelFactory ?? WebSocketChannel.connect;
 
   final String host;
   final int port;
@@ -92,14 +92,11 @@ class ChairSocket {
 
   void _startHeartbeat() {
     _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(
-      AppConstants.heartbeatInterval,
-      (_) {
-        if (_linkState == LinkState.connected) {
-          _sendWire(const HeartbeatMessage().toWire());
-        }
-      },
-    );
+    _heartbeatTimer = Timer.periodic(AppConstants.heartbeatInterval, (_) {
+      if (_linkState == LinkState.connected) {
+        _sendWire(const HeartbeatMessage().toWire());
+      }
+    });
   }
 
   void _handleDisconnect() {
@@ -144,6 +141,14 @@ class ChairSocket {
       return false;
     }
     return _sendWire(DriveCommandMessage(direction).toWire());
+  }
+
+  /// Sends `DISPATCH:x,y` when [linkState] is [LinkState.connected].
+  bool sendDispatch(int x, int y) {
+    if (_linkState != LinkState.connected || _channel == null) {
+      return false;
+    }
+    return _sendWire(DispatchCommandMessage(x, y).toWire());
   }
 
   /// Sends `CMD:S` whenever a WebSocket connection exists, including during
