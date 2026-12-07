@@ -30,6 +30,7 @@ class Chair {
 
   LinkState linkState;
   ChairState state;
+  bool communicationFault = false;
   int? distanceCm;
   double? speedMps;
   int? batteryPercent;
