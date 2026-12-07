@@ -1,29 +1,296 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-/// Placeholder Connection screen for Milestone M1.
-///
-/// Full chair discovery, address entry, position editing, and WebSocket
-/// connect/disconnect controls are implemented in M2.
-class ConnectionScreen extends StatelessWidget {
+import '../core/constants.dart';
+import '../core/theme.dart';
+import '../state/chair.dart';
+import '../state/chair_registry.dart';
+
+/// Connection screen: add chairs by IP/port, connect/disconnect, select active
+/// chair, and edit chair position in centimetres (Version 1.1 D2).
+class ConnectionScreen extends StatefulWidget {
   const ConnectionScreen({super.key});
 
   @override
+  State<ConnectionScreen> createState() => _ConnectionScreenState();
+}
+
+class _ConnectionScreenState extends State<ConnectionScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _hostController = TextEditingController();
+  final _portController = TextEditingController(
+    text: AppConstants.defaultChairPort.toString(),
+  );
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _hostController.dispose();
+    _portController.dispose();
+    super.dispose();
+  }
+
+  void _addChair(ChairRegistry registry) {
+    if (!_formKey.currentState!.validate()) return;
+    final host = _hostController.text.trim();
+    final port =
+        int.tryParse(_portController.text.trim()) ?? AppConstants.defaultChairPort;
+    final rawName = _nameController.text.trim();
+    final name = rawName.isNotEmpty
+        ? rawName
+        : 'Chair ${registry.chairs.length + 1}';
+
+    final chair = Chair(
+      id: '${host}_${port}_${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      host: host,
+      port: port,
+    );
+    registry.addChair(chair);
+    _nameController.clear();
+    _hostController.clear();
+    _portController.text = AppConstants.defaultChairPort.toString();
+  }
+
+  Future<void> _editPositionDialog(
+    BuildContext context,
+    ChairRegistry registry,
+    Chair chair,
+  ) async {
+    final xController = TextEditingController(text: chair.x.toString());
+    final yController = TextEditingController(text: chair.y.toString());
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text('Edit Position: ${chair.name}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: xController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'X (cm)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: yController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Y (cm)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (saved == true) {
+      final x = int.tryParse(xController.text.trim()) ?? chair.x;
+      final y = int.tryParse(yController.text.trim()) ?? chair.y;
+      registry.updateChairPosition(chair.id, x, y);
+    }
+    xController.dispose();
+    yController.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Connection',
-            style: Theme.of(context).textTheme.headlineSmall,
+    final registry = context.watch<ChairRegistry>();
+    final chairs = registry.chairs;
+    final activeId = registry.activeChair?.id;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          'Add Chair',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 12),
+        Form(
+          key: _formKey,
+          child: Column(
+            children: [
+              TextFormField(
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Chair Name (optional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: TextFormField(
+                      controller: _hostController,
+                      decoration: const InputDecoration(
+                        labelText: 'IP Address / Host',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Enter IP or host';
+                        }
+                        return null;
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: TextFormField(
+                      controller: _portController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Port',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (value) {
+                        final port = int.tryParse(value?.trim() ?? '');
+                        if (port == null || port < 1 || port > 65535) {
+                          return 'Invalid port';
+                        }
+                        return null;
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => _addChair(registry),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add Chair'),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
-          const Text(
-            'Add a chair by IP address and port (default 81), edit its '
-            'starting position, and manage the active WebSocket link.',
-          ),
-        ],
+        ),
+        const SizedBox(height: 24),
+        Text(
+          'Known Chairs',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 8),
+        if (chairs.isEmpty)
+          const Text('No chairs added yet.')
+        else
+          for (final chair in chairs)
+            _ChairListTile(
+              chair: chair,
+              isActive: chair.id == activeId,
+              onSelect: () => registry.selectActiveChair(chair.id),
+              onConnectToggle: () {
+                if (chair.linkState == LinkState.disconnected) {
+                  registry.connectChair(chair.id);
+                } else {
+                  registry.disconnectChair(chair.id);
+                }
+              },
+              onEditPosition: () =>
+                  _editPositionDialog(context, registry, chair),
+            ),
+      ],
+    );
+  }
+}
+
+class _ChairListTile extends StatelessWidget {
+  const _ChairListTile({
+    required this.chair,
+    required this.isActive,
+    required this.onSelect,
+    required this.onConnectToggle,
+    required this.onEditPosition,
+  });
+
+  final Chair chair;
+  final bool isActive;
+  final VoidCallback onSelect;
+  final VoidCallback onConnectToggle;
+  final VoidCallback onEditPosition;
+
+  @override
+  Widget build(BuildContext context) {
+    final linkVisual = AppTheme.visualForLinkState(chair.linkState);
+    final isDisconnected = chair.linkState == LinkState.disconnected;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${chair.name}${isActive ? ' (Active)' : ''}',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                Icon(
+                  linkVisual.icon,
+                  color: linkVisual.foregroundColor,
+                  size: 20,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  linkVisual.label,
+                  style: TextStyle(
+                    color: linkVisual.foregroundColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text('${chair.host}:${chair.port}  •  Pos: (${chair.x}, ${chair.y}) cm'),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton(
+                  onPressed: onConnectToggle,
+                  child: Text(isDisconnected ? 'Connect' : 'Disconnect'),
+                ),
+                OutlinedButton(
+                  onPressed: isActive ? null : onSelect,
+                  child: Text(isActive ? 'Active' : 'Set Active'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: onEditPosition,
+                  icon: const Icon(Icons.edit_location_alt),
+                  label: const Text('Position'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

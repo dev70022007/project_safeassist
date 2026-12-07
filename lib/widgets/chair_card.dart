@@ -1,0 +1,136 @@
+import 'package:flutter/material.dart';
+
+import '../core/theme.dart';
+import '../state/chair.dart';
+
+/// Live telemetry card for a single [Chair] on the Status screen.
+class ChairCard extends StatelessWidget {
+  const ChairCard({super.key, required this.chair});
+
+  final Chair chair;
+
+  @override
+  Widget build(BuildContext context) {
+    final stateVisual = AppTheme.visualForChairState(chair.state);
+    final linkVisual = AppTheme.visualForLinkState(chair.linkState);
+    final textTheme = Theme.of(context).textTheme;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(chair.name, style: textTheme.titleLarge),
+                Row(
+                  children: [
+                    Icon(
+                      linkVisual.icon,
+                      color: linkVisual.foregroundColor,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      linkVisual.label,
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: linkVisual.foregroundColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: stateVisual.backgroundColor,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    stateVisual.icon,
+                    color: stateVisual.foregroundColor,
+                    size: 22,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    stateVisual.label,
+                    style: textTheme.labelLarge?.copyWith(
+                      color: stateVisual.foregroundColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 24,
+              runSpacing: 8,
+              children: [
+                _MetricItem(
+                  label: 'Distance',
+                  value: '${chair.distanceDisplay} cm',
+                ),
+                _MetricItem(
+                  label: 'Speed',
+                  value: '${chair.speedDisplay} m/s',
+                ),
+                _MetricItem(
+                  label: 'Battery',
+                  value: chair.batteryDisplay,
+                ),
+              ],
+            ),
+            if (chair.communicationFault) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Communication timeout: no status received for 3 s',
+                style: textTheme.bodyMedium?.copyWith(
+                  color: AppTheme.errorColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ] else if (chair.lastWarning != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Warning: ${chair.lastWarning}',
+                style: textTheme.bodyMedium?.copyWith(
+                  color: AppTheme.warningColor,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MetricItem extends StatelessWidget {
+  const _MetricItem({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: Theme.of(context).textTheme.bodyMedium),
+        Text(
+          value,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+      ],
+    );
+  }
+}
