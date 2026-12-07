@@ -13,12 +13,12 @@ typedef ProtocolLogCallback = void Function(String message);
 /// - Unrecognised `S` values map to [ChairState.unknown] with a warning.
 /// - `ARRIVED:id` accepts integers `1..9`; other values are ignored and logged.
 class ProtocolParser {
-  ProtocolParser({ProtocolLogCallback? onLog}) : _onLog = onLog;
+  ProtocolParser({this.onLog});
 
-  final ProtocolLogCallback? _onLog;
+  final ProtocolLogCallback? onLog;
 
   void _log(String message) {
-    _onLog?.call(message);
+    onLog?.call(message);
   }
 
   /// Parses a single WebSocket frame [raw].
