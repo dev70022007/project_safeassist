@@ -5,9 +5,20 @@ import 'package:flutter/foundation.dart';
 import '../core/constants.dart';
 import '../protocol/chair_socket.dart';
 import '../protocol/messages.dart';
+import '../protocol/simulated_chair_socket.dart';
 import 'alert_log.dart';
 import 'chair.dart';
 import 'stopped_monitor.dart';
+
+/// Operating mode separating real ESP32 hardware from phone-only Demo Mode.
+enum AppMode {
+  hardware('Hardware Mode'),
+  demo('Demo Mode');
+
+  const AppMode(this.label);
+
+  final String label;
+}
 
 /// Result of attempting to dispatch a chair to a destination marker.
 class DispatchResult {
@@ -66,7 +77,9 @@ class ChairRegistry extends ChangeNotifier {
   final List<Chair> _chairs = [];
   final Map<String, ChairSocket> _sockets = {};
   final Map<String, Timer> _watchdogTimers = {};
-  String? _activeChairId;
+  AppMode _mode = AppMode.hardware;
+  String? _activeHardwareChairId;
+  String? _activeDemoChairId;
   bool _disposed = false;
 
   late final AlertLog alertLog;
@@ -74,16 +87,31 @@ class ChairRegistry extends ChangeNotifier {
   String? lastStoppedNotification;
   String? lastArrivalMessage;
 
-  List<Chair> get chairs => List.unmodifiable(_chairs);
+  AppMode get mode => _mode;
+
+  bool get isDemoMode => _mode == AppMode.demo;
+
+  /// Chairs belonging to the current [mode] (hardware and demo never mix).
+  List<Chair> get chairs => List.unmodifiable(
+        _chairs.where((c) => c.isSimulated == isDemoMode),
+      );
 
   Chair? get activeChair {
-    if (_activeChairId == null) return null;
-    for (final chair in _chairs) {
-      if (chair.id == _activeChairId) {
+    final activeId = isDemoMode ? _activeDemoChairId : _activeHardwareChairId;
+    if (activeId == null) return null;
+    for (final chair in chairs) {
+      if (chair.id == activeId) {
         return chair;
       }
     }
     return null;
+  }
+
+  /// Switches between [AppMode.hardware] and [AppMode.demo].
+  void setMode(AppMode nextMode) {
+    if (_mode == nextMode) return;
+    _mode = nextMode;
+    notifyListeners();
   }
 
   Chair? _findChair(String chairId) {
@@ -94,11 +122,45 @@ class ChairRegistry extends ChangeNotifier {
   }
 
   /// Adds a chair (starting at `(0, 0)` by default per D2) and selects it if
-  /// no chair is currently active.
+  /// no chair is currently active in its mode.
   void addChair(Chair chair) {
     _chairs.add(chair);
-    _activeChairId ??= chair.id;
+    if (chair.isSimulated) {
+      _activeDemoChairId ??= chair.id;
+    } else {
+      _activeHardwareChairId ??= chair.id;
+    }
     notifyListeners();
+  }
+
+  /// Convenience helper for adding a phone-only simulated chair in Demo Mode.
+  Chair addSimulatedChair({
+    String? id,
+    String? name,
+    int initialBattery = 87,
+    int initialDistanceCm = 120,
+  }) {
+    final demoCount = _chairs.where((c) => c.isSimulated).length + 1;
+    final chairId =
+        (id != null && id.trim().isNotEmpty)
+            ? id.trim()
+            : 'demo_${demoCount}_${DateTime.now().microsecondsSinceEpoch}';
+    final chairName =
+        (name != null && name.trim().isNotEmpty)
+            ? name.trim()
+            : 'Demo Chair $demoCount';
+    final chair = Chair(
+      id: chairId,
+      name: chairName,
+      host: 'demo.local',
+      port: 0,
+      isSimulated: true,
+      state: ChairState.idle,
+      batteryPercent: initialBattery,
+      distanceCm: initialDistanceCm,
+    );
+    addChair(chair);
+    return chair;
   }
 
   /// Removes a chair, disconnecting its socket and cancelling its watchdog.
@@ -111,16 +173,26 @@ class ChairRegistry extends ChangeNotifier {
       await socket.dispose();
     }
     _chairs.removeWhere((c) => c.id == chairId);
-    if (_activeChairId == chairId) {
-      _activeChairId = _chairs.isNotEmpty ? _chairs.first.id : null;
+    if (_activeHardwareChairId == chairId) {
+      final hw = _chairs.where((c) => !c.isSimulated);
+      _activeHardwareChairId = hw.isNotEmpty ? hw.first.id : null;
+    }
+    if (_activeDemoChairId == chairId) {
+      final demo = _chairs.where((c) => c.isSimulated);
+      _activeDemoChairId = demo.isNotEmpty ? demo.first.id : null;
     }
     notifyListeners();
   }
 
-  /// Sets the active chair by [chairId].
+  /// Sets the active chair by [chairId] within its mode.
   void selectActiveChair(String chairId) {
-    if (_findChair(chairId) == null) return;
-    _activeChairId = chairId;
+    final chair = _findChair(chairId);
+    if (chair == null) return;
+    if (chair.isSimulated) {
+      _activeDemoChairId = chairId;
+    } else {
+      _activeHardwareChairId = chairId;
+    }
     notifyListeners();
   }
 
@@ -141,12 +213,21 @@ class ChairRegistry extends ChangeNotifier {
 
     var socket = _sockets[chairId];
     if (socket == null) {
-      socket = _socketFactory(
-        host: chair.host,
-        port: chair.port,
-        onMessage: (msg) => applyMessage(chairId, msg),
-        onLinkStateChanged: (state) => _onLinkStateChanged(chairId, state),
-      );
+      if (chair.isSimulated) {
+        socket = SimulatedChairSocket(
+          initialBattery: chair.batteryPercent ?? 87,
+          initialDistanceCm: chair.distanceCm ?? 120,
+          onMessage: (msg) => applyMessage(chairId, msg),
+          onLinkStateChanged: (state) => _onLinkStateChanged(chairId, state),
+        );
+      } else {
+        socket = _socketFactory(
+          host: chair.host,
+          port: chair.port,
+          onMessage: (msg) => applyMessage(chairId, msg),
+          onLinkStateChanged: (state) => _onLinkStateChanged(chairId, state),
+        );
+      }
       _sockets[chairId] = socket;
     }
 
@@ -210,6 +291,14 @@ class ChairRegistry extends ChangeNotifier {
 
   void _cancelWatchdog(String chairId) {
     _watchdogTimers.remove(chairId)?.cancel();
+  }
+
+  /// Triggers a simulated alert on a Demo Mode chair.
+  void triggerSimulatedAlert(String chairId, AlertType type) {
+    final socket = _sockets[chairId];
+    if (socket is SimulatedChairSocket) {
+      socket.triggerAlert(type);
+    }
   }
 
   /// Sends a drive command to [chairId]. Stop takes priority and is sent
@@ -280,7 +369,7 @@ class ChairRegistry extends ChangeNotifier {
     Chair? bestChair;
     int? bestDistSq;
 
-    for (final chair in _chairs) {
+    for (final chair in chairs) {
       if (chair.state != ChairState.idle) continue;
       final battery = chair.batteryPercent;
       if (battery == null ||

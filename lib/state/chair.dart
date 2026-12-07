@@ -9,6 +9,7 @@ class Chair {
     this.port = AppConstants.defaultChairPort,
     this.x = 0,
     this.y = 0,
+    this.isSimulated = false,
     this.linkState = LinkState.disconnected,
     this.state = ChairState.unknown,
     this.distanceCm,
@@ -21,6 +22,7 @@ class Chair {
   String name;
   String host;
   int port;
+  final bool isSimulated;
 
   /// Chair X position in centimetres (starts at 0, updated on ARRIVED or edit).
   int x;

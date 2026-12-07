@@ -62,7 +62,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           children: [
             const Text('SafeAssist'),
             Text(
-              chairLabel,
+              registry.isDemoMode
+                  ? '$chairLabel  •  DEMO / SIMULATED'
+                  : chairLabel,
               style: Theme.of(context).textTheme.bodyMedium
                   ?.copyWith(color: Colors.white),
             ),

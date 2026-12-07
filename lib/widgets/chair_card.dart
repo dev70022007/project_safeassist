@@ -27,7 +27,14 @@ class ChairCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(chair.name, style: textTheme.titleLarge),
+                Expanded(
+                  child: Text(
+                    chair.isSimulated
+                        ? '${chair.name} (DEMO / SIMULATED)'
+                        : chair.name,
+                    style: textTheme.titleLarge,
+                  ),
+                ),
                 Row(
                   children: [
                     Icon(

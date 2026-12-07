@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/constants.dart';
 import '../core/theme.dart';
+import '../protocol/messages.dart';
 import '../state/chair.dart';
 import '../state/chair_registry.dart';
 
@@ -22,12 +23,16 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   final _portController = TextEditingController(
     text: AppConstants.defaultChairPort.toString(),
   );
+  final _demoIdController = TextEditingController();
+  final _demoNameController = TextEditingController();
 
   @override
   void dispose() {
     _nameController.dispose();
     _hostController.dispose();
     _portController.dispose();
+    _demoIdController.dispose();
+    _demoNameController.dispose();
     super.dispose();
   }
 
@@ -120,74 +125,147 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text(
-          'Add Chair',
-          style: Theme.of(context).textTheme.titleLarge,
+        SegmentedButton<AppMode>(
+          segments: const [
+            ButtonSegment<AppMode>(
+              value: AppMode.hardware,
+              label: Text('Hardware Mode'),
+              icon: Icon(Icons.router),
+            ),
+            ButtonSegment<AppMode>(
+              value: AppMode.demo,
+              label: Text('Demo Mode'),
+              icon: Icon(Icons.science),
+            ),
+          ],
+          selected: {registry.mode},
+          onSelectionChanged: (selection) {
+            registry.setMode(selection.first);
+          },
         ),
-        const SizedBox(height: 12),
-        Form(
-          key: _formKey,
-          child: Column(
-            children: [
-              TextFormField(
-                controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: 'Chair Name (optional)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextFormField(
-                      controller: _hostController,
-                      decoration: const InputDecoration(
-                        labelText: 'IP Address / Host',
-                        border: OutlineInputBorder(),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Enter IP or host';
-                        }
-                        return null;
-                      },
+        const SizedBox(height: 16),
+        if (registry.isDemoMode) ...[
+          Card(
+            color: const Color(0xFFFFF3E0),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                'DEMO / SIMULATED MODE: Runs simulated wheelchairs internally '
+                'with no ESP32 or external server.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppTheme.warningColor,
+                      fontWeight: FontWeight.w600,
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: TextFormField(
-                      controller: _portController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Port',
-                        border: OutlineInputBorder(),
-                      ),
-                      validator: (value) {
-                        final port = int.tryParse(value?.trim() ?? '');
-                        if (port == null || port < 1 || port > 65535) {
-                          return 'Invalid port';
-                        }
-                        return null;
-                      },
-                    ),
-                  ),
-                ],
               ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () => _addChair(registry),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add Chair'),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
+          const SizedBox(height: 12),
+          Text(
+            'Add Simulated Chair',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _demoIdController,
+            decoration: const InputDecoration(
+              labelText: 'Chair ID (optional)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _demoNameController,
+            decoration: const InputDecoration(
+              labelText: 'Display Name (optional)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () {
+                registry.addSimulatedChair(
+                  id: _demoIdController.text,
+                  name: _demoNameController.text,
+                );
+                _demoIdController.clear();
+                _demoNameController.clear();
+              },
+              icon: const Icon(Icons.add),
+              label: const Text('Add Simulated Chair'),
+            ),
+          ),
+        ] else ...[
+          Text(
+            'Add Chair',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 12),
+          Form(
+            key: _formKey,
+            child: Column(
+              children: [
+                TextFormField(
+                  controller: _nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Chair Name (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextFormField(
+                        controller: _hostController,
+                        decoration: const InputDecoration(
+                          labelText: 'IP Address / Host',
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Enter IP or host';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: TextFormField(
+                        controller: _portController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Port',
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (value) {
+                          final port = int.tryParse(value?.trim() ?? '');
+                          if (port == null || port < 1 || port > 65535) {
+                            return 'Invalid port';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () => _addChair(registry),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add Chair'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 24),
         Text(
           'Known Chairs',
@@ -211,6 +289,13 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
               },
               onEditPosition: () =>
                   _editPositionDialog(context, registry, chair),
+              onRemove: chair.isSimulated
+                  ? () => registry.removeChair(chair.id)
+                  : null,
+              onTriggerAlert: chair.isSimulated &&
+                      chair.linkState == LinkState.connected
+                  ? (type) => registry.triggerSimulatedAlert(chair.id, type)
+                  : null,
             ),
       ],
     );
@@ -224,6 +309,8 @@ class _ChairListTile extends StatelessWidget {
     required this.onSelect,
     required this.onConnectToggle,
     required this.onEditPosition,
+    this.onRemove,
+    this.onTriggerAlert,
   });
 
   final Chair chair;
@@ -231,6 +318,8 @@ class _ChairListTile extends StatelessWidget {
   final VoidCallback onSelect;
   final VoidCallback onConnectToggle;
   final VoidCallback onEditPosition;
+  final VoidCallback? onRemove;
+  final void Function(AlertType type)? onTriggerAlert;
 
   @override
   Widget build(BuildContext context) {
@@ -287,8 +376,35 @@ class _ChairListTile extends StatelessWidget {
                   icon: const Icon(Icons.edit_location_alt),
                   label: const Text('Position'),
                 ),
+                if (onRemove != null)
+                  OutlinedButton.icon(
+                    onPressed: onRemove,
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Remove'),
+                  ),
               ],
             ),
+            if (onTriggerAlert != null) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => onTriggerAlert!(AlertType.movingObj),
+                    child: const Text('Sim Alert: Moving Obj'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => onTriggerAlert!(AlertType.estop),
+                    child: const Text('Sim Alert: E-Stop'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => onTriggerAlert!(AlertType.fault),
+                    child: const Text('Sim Alert: Fault'),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
